@@ -1,8 +1,10 @@
 # Build targets.  Run inside the Docker container (or any TeX Live 2025).
 #   make en / make ja / make all      build en/build/main.pdf, ja/build/main.pdf
+#                                     (all, dist, print, clean: the book's
+#                                     languages, docs/syllabus.json "languages")
 #   make dist                         copy PDFs to dist/notes-<lang>.pdf
 #   make en-a5 / ja-b6 / ...          print edition <lang>/build/main-<size>.pdf
-#   make print-<size>                 both languages, copied to
+#   make print-<size>                 every language, copied to
 #                                     dist/notes-<lang>-<size>.pdf
 #   make print                        every print size
 #   make gray / make gray-<size>      grayscale twin of each PDF in dist/:
@@ -12,7 +14,10 @@
 #   make docker-<target>              run <target> inside the container
 #   make docker-shell                 interactive shell in the container
 LATEXMK    ?= latexmk
-LANGS      := en ja
+LANGS      := $(shell python3 tools/languages.py)
+ifeq ($(strip $(LANGS)),)
+$(error tools/languages.py printed no language)
+endif
 SIZES      := a5 b6 shinsho b5
 DOCKER_RUN := docker compose run --rm tex
 GS         ?= gs

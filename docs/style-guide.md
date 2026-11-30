@@ -286,6 +286,14 @@ it goes to the margin.
 
 ## 6. Japanese edition
 
+**One-language book.**  When `"languages"` in `docs/syllabus.json` lists
+one language (default `["en", "ja"]`), that edition is the whole book: the
+mirror and parity rules below do not apply and `\term` takes no gloss.
+`glossary.tsv` keeps `en` (the row key; an English key in a Japanese-only
+book) and `lesson`; `ja` and `reading` are filled only in a Japanese-only
+book, which follows the Japanese writing rules below and drops
+`index=dual` from `ja/main.tex`.
+
 - Mirrors the English chapter **exactly**: same sections in the same order,
   same equations, figures, tables, labels, examples, margin notes, key
   points.  Translate, do not summarize or extend.

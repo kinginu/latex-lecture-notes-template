@@ -55,9 +55,11 @@ const FIX = {
   required: ['applied', 'rejected', 'marginItemsAdded', 'lectureVsPaperCautions', 'glossaryRowsAdded', 'lintClean', 'buildClean', 'commitOutput', 'remainingProblems'],
 }
 
-const repo = args && args.repo
+// docs/syllabus.json "languages" may name a single language (style guide §6).
+const oneLanguage = '\nIf "languages" in docs/syllabus.json names one language, that edition is the whole book: read what these instructions say about en/ as said about that edition, and skip everything that concerns the other edition (mirroring, EN/JA parity, glosses; style guide §6).'
+const repo = (args && args.repo
   ? `Repository: ${args.repo} — work only inside it and run every command from its root.`
-  : 'Repository: the current working directory, a book made from latex-lecture-notes-template — work only inside it and run every command from its root.'
+  : 'Repository: the current working directory, a book made from latex-lecture-notes-template — work only inside it and run every command from its root.') + oneLanguage
 
 const checker = noTex
   ? `Checker: there is no local TeX. Run tools/chapter-lint.py <slug> instead of chapter-check.sh (both editions in one run; it must print "ok"), plus tools/parity-check.py --lesson N and tools/glossary-check.py --lesson N. Never start a TeX or Docker build. The rendered pages are not available; the whole book is built by CI after the push (docs/workflow.md §6).`

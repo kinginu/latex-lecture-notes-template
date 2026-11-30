@@ -31,6 +31,10 @@ a human to judge; a hit inside a \\margin, \\sidenote, \\tip or \\caution
 argument is tagged "(margin)" (a note about the source's terminology may
 legitimately say "the lecture").  Lint hits do not change the exit status.
 
+In a one-language book (docs/syllabus.json "languages", tools/languages.py)
+there is nothing to compare: the comparison is skipped with a message and
+only --lint runs.
+
 Exit status: 1 if any lesson has a sequence or anchor mismatch, else 0.
 """
 import argparse
@@ -40,6 +44,9 @@ import glob
 import os
 import re
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from languages import languages  # noqa: E402
 
 ENVS = ("definition example note keypoint figure table widefigure widetable "
         "marginfigure margintable lstlisting equation align itemize enumerate "
@@ -197,6 +204,23 @@ def lint(path, lang, root):
     return hits
 
 
+def lint_only(a, lang):
+    print(f"== parity: one-language book ({lang} in docs/syllabus.json \"languages\"): en/ja comparison skipped")
+    if not a.lint:
+        return 0
+    hits = 0
+    for f in sorted(glob.glob(os.path.join(a.root, lang, "lessons", "[0-9][0-9]-*.tex"))):
+        if a.lesson and int(os.path.basename(f)[:2]) not in a.lesson:
+            continue
+        out = lint(f, lang, a.root)
+        hits += len(out)
+        print(f"== {os.path.basename(f)}: {len(out)} lint hit(s)")
+        for s in out:
+            print("   " + s)
+    print(f"== parity: {hits} lint hit(s)")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--lesson", type=int, action="append",
@@ -204,6 +228,9 @@ def main():
     ap.add_argument("--root", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     ap.add_argument("--lint", action="store_true", help="also scan for delivery-format wording")
     a = ap.parse_args()
+    langs = languages(a.root)
+    if len(langs) == 1:
+        return lint_only(a, langs[0])
     files = {}
     for lang in ("en", "ja"):
         for f in glob.glob(os.path.join(a.root, lang, "lessons", "[0-9][0-9]-*.tex")):

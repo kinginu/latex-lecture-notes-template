@@ -43,6 +43,10 @@ they do not change the exit status):
              row in glossary.tsv also stands for its expansion), ending in
              「で」, or a question
 
+In a one-language book (docs/syllabus.json "languages", tools/languages.py)
+that edition gets every check except the en/ja comparisons (labels,
+parity), which are skipped with a message.
+
 Comments, \\verb, \\lstinline and listing bodies are ignored except where a
 check needs them.  The parsers of tools/glossary-check.py and
 tools/parity-check.py are reused (they must sit next to this file); that
@@ -75,6 +79,7 @@ def _load(name):
 
 GC = _load("glossary-check")
 PC = _load("parity-check")
+LANGS = _load("languages")
 
 # Items whose count must be equal in the two editions: name -> regex.
 COUNTED = {
@@ -208,6 +213,7 @@ class Lint:
         self.root = root
         syl = json.load(open(os.path.join(root, "docs", "syllabus.json"), encoding="utf-8"))
         self.lessons = {l["slug"]: l["number"] for l in syl["lessons"]}
+        self.langs = LANGS.languages(root)
         self.numbers = set(self.lessons.values())
         gpath = os.path.join(root, "glossary.tsv")
         self.gloss = GC.load_glossary(gpath) if os.path.exists(gpath) else []
@@ -453,7 +459,7 @@ class Lint:
     def chapter(self, slug):
         n = self.lessons[slug]
         nn = f"{n:02d}"
-        files = {lang: os.path.join(self.root, lang, "lessons", slug + ".tex") for lang in ("en", "ja")}
+        files = {lang: os.path.join(self.root, lang, "lessons", slug + ".tex") for lang in self.langs}
         missing = [lang for lang, f in files.items() if not os.path.exists(f)]
         if missing:
             self.found.append(f"{slug}: missing {', '.join(missing)} edition")
@@ -473,17 +479,18 @@ class Lint:
                 f = m.group(1).strip().lstrip("./")
                 f = f if f.endswith(".tex") else f + ".tex"
                 figs.add(os.path.join(self.root, f[f.index("figures/"):]))
-        en, ja = files["en"], files["ja"]
-        for lab in sorted(labels["en"] - labels["ja"]):
-            self.add(ja, 1, f"label {lab} of the en edition is missing")
-        for lab in sorted(labels["ja"] - labels["en"]):
-            self.add(en, 1, f"label {lab} of the ja edition is missing")
-        for k in COUNTED:
-            if counts["en"][k] != counts["ja"][k]:
-                self.add(ja, 1, f"{k}: {counts['en'][k]} in en, {counts['ja'][k]} in ja")
+        en, ja = files.get("en"), files.get("ja")
+        if en and ja:
+            for lab in sorted(labels["en"] - labels["ja"]):
+                self.add(ja, 1, f"label {lab} of the en edition is missing")
+            for lab in sorted(labels["ja"] - labels["en"]):
+                self.add(en, 1, f"label {lab} of the ja edition is missing")
+            for k in COUNTED:
+                if counts["en"][k] != counts["ja"][k]:
+                    self.add(ja, 1, f"{k}: {counts['en'][k]} in en, {counts['ja'][k]} in ja")
         for f in sorted(figs):
             if not os.path.exists(f):
-                self.add(en, 1, f"figure {self.rel(f)} does not exist")
+                self.add(en or ja, 1, f"figure {self.rel(f)} does not exist")
                 continue
             raw = open(f, encoding="utf-8").read()
             text = PC.strip_noise(raw)
@@ -499,7 +506,7 @@ def main():
     a = ap.parse_args()
     lint = Lint(a.root)
     if a.all:
-        slugs = [s for s in lint.lessons if os.path.exists(os.path.join(a.root, "en", "lessons", s + ".tex"))]
+        slugs = [s for s in lint.lessons if os.path.exists(os.path.join(a.root, lint.langs[0], "lessons", s + ".tex"))]
     else:
         slugs = []
         for c in a.chapters:
@@ -511,6 +518,8 @@ def main():
     if not slugs:
         ap.print_usage(sys.stderr)
         return 2
+    if len(lint.langs) == 1:
+        print(f"== chapter-lint: one-language book ({lint.langs[0]} in docs/syllabus.json \"languages\"): en/ja comparisons skipped")
     total = warned = 0
     for s in slugs:
         before, wbefore = len(lint.found), len(lint.warned)

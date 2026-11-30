@@ -11,6 +11,7 @@ current.
 - **Kind**: course notes | self-study notes  <!-- pick one -->
 - **Field**: computer architecture  <!-- the discipline reviewers check against -->
 - **Chapter label**: Lesson  <!-- class option: "lesson" (default) or "chapter" -->
+- **Languages**: English and Japanese  <!-- or one of them; declared by "languages" in docs/syllabus.json (style guide §6) -->
 
 ## Source material
 
