@@ -12,8 +12,9 @@ For en/lessons/<slug>.tex and ja/lessons/<slug>.tex (and the figures they
   syntax     braces balance (\\{ \\} and comments ignored); \\begin/\\end
              matched in order; \\end{lstlisting} at column 0; listing lines
              at most 60 display columns (East Asian wide characters count 2)
-  labels     prefixed lNN (e.g. sec:l07-...); unique across <lang>/lessons;
-             the same label set in en and ja
+  labels     \\label{...} and label= in a listing's option list; prefixed
+             lNN (e.g. sec:l07-...); unique across <lang>/lessons; the same
+             label set in en and ja
   parity     the same count, en vs ja, of each item in COUNTED (sections,
              margin macros, \\term / \\term* / \\term!, figure \\input,
              listings, environments, tables); tools/parity-check.py
@@ -31,6 +32,24 @@ For en/lessons/<slug>.tex and ja/lessons/<slug>.tex (and the figures they
              (delivery-format words) inside \\source; "Lesson~N" / "第N章"
              (UNIT_REF) with N within the syllabus numbers
 
+Warnings (style guide §2; printed as "file:line: warning <rule>: ...",
+they do not change the exit status):
+
+  section-opening  the first sentence of a \\section starts with a
+             back-reference (OPENING_BACKREF, or OPENING_LATER within its
+             first OPENING_REACH words or characters) or is a question;
+             skipped when its first clause has a \\cref or names the
+             referent (named_referent)
+  section-title    a \\section title equal to the chapter title or to
+             another chapter's title of the edition (\\term, braces, case
+             and a leading article ignored; an abbreviation with a "see:"
+             row in glossary.tsv also stands for its expansion), ending in
+             「で」, or a question
+
+In a one-language book (docs/syllabus.json "languages", tools/languages.py)
+that edition gets every check except the en/ja comparisons (labels,
+parity), which are skipped with a message.
+
 Comments, \\verb, \\lstinline and listing bodies are ignored except where a
 check needs them.  The parsers of tools/glossary-check.py and
 tools/parity-check.py are reused (they must sit next to this file); that
@@ -42,6 +61,7 @@ note's real-world number names its source.
 Exit status: 1 if anything is found, 0 if clean, 2 on usage errors.
 """
 import argparse
+import csv
 import glob
 import importlib.util
 import json
@@ -62,6 +82,7 @@ def _load(name):
 
 GC = _load("glossary-check")
 PC = _load("parity-check")
+LANGS = _load("languages")
 
 # Items whose count must be equal in the two editions: name -> regex.
 COUNTED = {
@@ -98,13 +119,139 @@ UNIT_REF = {
     "ja": re.compile(r"第\s*(\d+)((?:\s*(?:--|–|〜|～|，|、|・)\s*\d+)*)\s*章"),
 }
 LISTING_WIDTH = 60
+# Back-references that leave a section's subject unnamed.  OPENING_BACKREF
+# is tried at the start of the first sentence; OPENING_LATER (the same forms
+# followed by a generic noun, or a bare "such" and "the same.") at each later
+# word (en) or character (ja) within OPENING_REACH.
+_GENERIC = {
+    "en": r"(problems?|cause|issue|idea|question|reason|effect|trick|approach|scheme|method|"
+          r"option|solution|design|organization|challenge|extreme|kind|case|one|waste|cost|weakness)\b",
+    "ja": r"(問題|原因|方法|方式|構成|考え|理由|効果|課題|工夫|手法|弱点|欠点|種類|場合|極端)",
+}
+_ORDINAL = {
+    "en": r"the same|the second|the third|the last|the other|another|these|the first|the alternative(?! to)",
+    "ja": r"同じ|第[2-9２-９]の|[2-9２-９](つ目|番目)の|もう(1|一)つの|もう一方の|最初の|最後の",
+}
+OPENING_BACKREF = {
+    "en": re.compile(r"(such |the same |the second |the third |the last |the other |this (waste|scheme|approach)\b|"
+                     r"these |another |the alternative\b(?! to\b)|the first (one|approach|organization)\b)"),
+    "ja": re.compile(r"(そのような|これらの|この(無駄|方式|問題)|同じ|第[2-9２-９]の|[2-9２-９](つ目|番目)の|"
+                     r"もう(1|一)つの|もう一方の|最初の(構成|方法)|最後の)"),
+}
+OPENING_LATER = {
+    "en": re.compile(rf"(such (?!as\b|that\b|an?\b)|({_ORDINAL['en']}) {_GENERIC['en']}|the same(?=[.,;])|"
+                     r"this (waste|scheme|approach)\b)"),
+    "ja": re.compile(rf"(そのような|これらの|この(無駄|方式|問題)|({_ORDINAL['ja']}){_GENERIC['ja']}|同じ(である|だ|に(なる|なり)))"),
+}
+OPENING_REACH = 12
+# A back-reference whose referent the same clause names: "the second
+# challenge of a many-core chip", 「メニーコアチップの第2の課題」,
+# 「2つ目の構成である RAID 1」.
+NAMED_AFTER = {
+    "en": re.compile(r"\s*(?:[\w-]+\s+)?(?:of|from)\s+\S"),
+    "ja": re.compile(rf"{_GENERIC['ja']}?である"),
+}
+# Words that may precede "the same X" when it is still the first noun phrase.
+LEADING_WORDS = {"at", "in", "on", "for", "with", "by", "under", "to", "of", "from"}
+
+
+def named_referent(lang, low, m):
+    """True when the clause of the back-reference m names what it means."""
+    if NAMED_AFTER[lang].match(low, m.end()):
+        return True
+    before = low[:m.start()]
+    if lang == "ja":
+        return bool(before) and (before.endswith("の") or m.group(0).startswith("同じ"))
+    # "the same X" after a named subject is a predicate, not a back-reference
+    return m.group(0).startswith("the same") and not set(before.split()) <= LEADING_WORDS
+QUESTION = {"en": re.compile(r"\?$"), "ja": re.compile(r"(か[．。]|だろうか[．。]?|[?？])$")}
+# Where a section's first sentence stops; group 1 names an environment.
+STOP = re.compile(r"\\(?:section|subsection|chapter)(?![A-Za-z])|"
+                  r"\\begin\s*\{(?!itemize|enumerate|description|equation|align|gather|multline|displaymath)([^}]*)\}")
+SECTION = re.compile(r"\\section(?![A-Za-z])\*?\s*(?:\[[^\]]*\]\s*)?\{")
 REF = re.compile(r"\\(?:[cC]ref|[vV]ref|ref|pageref|autoref|eqref|labelcref|cpageref|[cC]refrange)\*?\s*\{([^}]*)\}(?:\s*\{([^}]*)\})?")
 CITE = re.compile(r"\\[A-Za-z]*cite[A-Za-z]*\*?\s*(?:\[[^\]]*\]\s*){0,2}\{([^}]*)\}")
 LABEL = re.compile(r"\\label\s*\{([^}]*)\}")
+LISTING = re.compile(r"\\begin\{lstlisting\}|\\lstinputlisting(?![A-Za-z])")
+
+
+def listing_labels(raw, text):
+    """[(pos, label)] of label= / label={...} in the option list of each
+    \\begin{lstlisting}[...] and \\lstinputlisting[...].  strip_noise() blanks
+    the option list together with the listing body, so the options are read
+    from the raw source (comments blanked) at the position of the token
+    found in the stripped text."""
+    raw = re.sub(r"(?<!\\)%[^\n]*", PC.blank, raw)
+    out = []
+    for m in LISTING.finditer(text):
+        i = m.end()
+        while i < len(raw) and raw[i] in " \t\n":
+            i += 1
+        if i >= len(raw) or raw[i] != "[":
+            continue
+        depth, start, parts = 0, i + 1, []
+        for j in range(i + 1, len(raw)):
+            c = raw[j]
+            if c == "\\":
+                continue
+            if c == "{" and raw[j - 1] != "\\":
+                depth += 1
+            elif c == "}" and raw[j - 1] != "\\":
+                depth -= 1
+            elif depth == 0 and c in ",]":
+                parts.append((start, raw[start:j]))
+                start = j + 1
+                if c == "]":
+                    break
+        for pos, opt in parts:
+            key, eq, val = opt.partition("=")
+            if eq and key.strip() == "label":
+                val = val.strip()
+                if val.startswith("{") and val.endswith("}"):
+                    val = val[1:-1].strip()
+                if val:
+                    out.append((pos + len(opt) - len(opt.lstrip()), val))
+    return out
+
+
+def labels_in(raw, text):
+    """[(pos, label)] of every \\label{...} and listing label= in order."""
+    found = [(m.start(), m.group(1).strip()) for m in LABEL.finditer(text)]
+    return sorted(found + listing_labels(raw, text))
 
 
 def width(s):
     return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s)
+
+
+def balanced(text, j):
+    """End of the group whose opening brace sits just before j."""
+    depth = 1
+    while j < len(text) and depth:
+        c = text[j]
+        if c == "\\":
+            j += 2
+            continue
+        depth += {"{": 1, "}": -1}.get(c, 0)
+        j += 1
+    return j
+
+
+def plain(s):
+    """Text of a title or sentence: \\term arguments kept, other markup and
+    braces dropped, whitespace collapsed."""
+    s = re.sub(r"\\term[*!]?\s*(?:\[[^\]]*\])?", "", s)
+    s = re.sub(r"\}\s*\[[^\]]*\]", "}", s)
+    s = re.sub(r"\\(?:emph|textit|textbf|texttt|textsc|mbox)\s*", "", s)
+    s = re.sub(r"\\[A-Za-z]+\*?\s*(?:\[[^\]]*\])?\s*\{[^{}]*\}", " ", s)
+    s = re.sub(r"\\[A-Za-z]+\*?", " ", s)
+    s = s.replace("~", " ").replace("{", "").replace("}", "").replace("\\", "")
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def title_key(s):
+    """Comparison key of a title: case, spaces and a leading article ignored."""
+    return re.sub(r"\s+", "", re.sub(r"^(?:the|an?)\s+", "", plain(s).lower()))
 
 
 def line_of(text, pos):
@@ -116,6 +263,7 @@ class Lint:
         self.root = root
         syl = json.load(open(os.path.join(root, "docs", "syllabus.json"), encoding="utf-8"))
         self.lessons = {l["slug"]: l["number"] for l in syl["lessons"]}
+        self.langs = LANGS.languages(root)
         self.numbers = set(self.lessons.values())
         gpath = os.path.join(root, "glossary.tsv")
         self.gloss = GC.load_glossary(gpath) if os.path.exists(gpath) else []
@@ -127,15 +275,40 @@ class Lint:
         for lang in ("en", "ja"):
             d = self.labels[lang] = {}
             for f in sorted(glob.glob(os.path.join(root, lang, "lessons", "*.tex"))):
-                for m in LABEL.finditer(PC.strip_noise(open(f, encoding="utf-8").read())):
-                    d.setdefault(m.group(1).strip(), []).append(f)
+                raw = open(f, encoding="utf-8").read()
+                for _, lab in labels_in(raw, PC.strip_noise(raw)):
+                    d.setdefault(lab, []).append(f)
+        # an abbreviation's "see:" row in glossary.tsv also names its expansion
+        expand = {"en": {}, "ja": {}}
+        if os.path.exists(gpath):
+            with open(gpath, encoding="utf-8", newline="") as f:
+                rows = list(csv.DictReader(f, delimiter="\t"))
+            by_en = {title_key(r["en"] or ""): r for r in rows}
+            for r in rows:
+                n = re.match(r"see:\s*(.+)", (r.get("note") or "").strip())
+                full = by_en.get(title_key(n.group(1))) if n else None
+                for lang in ("en", "ja") if full else ():
+                    expand[lang][title_key(r[lang] or "")] = title_key(full[lang] or "")
+        self.chapter_titles = {}  # lang -> {file: {title keys}}
+        for lang in ("en", "ja"):
+            d = self.chapter_titles[lang] = {}
+            for f in sorted(glob.glob(os.path.join(root, lang, "lessons", "*.tex"))):
+                t = PC.strip_noise(open(f, encoding="utf-8").read())
+                m = re.search(r"\\chapter\*?\s*(?:\[[^\]]*\]\s*)?\{", t)
+                if m:
+                    k = title_key(t[m.end():balanced(t, m.end()) - 1])
+                    d[os.path.abspath(f)] = {k, expand[lang].get(k, k)}
         self.found = []
+        self.warned = []
 
     def rel(self, path):
         return os.path.relpath(path, self.root)
 
     def add(self, path, line, msg):
         self.found.append(f"{self.rel(path)}:{line}: {msg}")
+
+    def warn(self, path, line, rule, msg):
+        self.warned.append(f"{self.rel(path)}:{line}: warning {rule}: {msg}")
 
     # -- per file -----------------------------------------------------------
     def syntax(self, path, raw, text):
@@ -202,6 +375,74 @@ class Lint:
             if bad:
                 self.add(path, line_of(text, m.start()), f"\"{m.group(0).strip()}\": no chapter {', '.join(map(str, bad))} in the syllabus")
 
+    def sections(self, path, lang, text):
+        """section-title and section-opening (style guide §2)."""
+        own = self.chapter_titles[lang].get(os.path.abspath(path), set())
+        others = {k for f, t in self.chapter_titles[lang].items() if f != os.path.abspath(path) for k in t}
+        # blank margin notes so that their periods do not end a sentence
+        body = list(text)
+        for a, b in PC.arg_spans(text, list(MARGIN_MACROS)):
+            for k in range(a, b):
+                if body[k] != "\n":
+                    body[k] = " "
+        body = "".join(body)
+        heads = list(SECTION.finditer(text))
+        for i, m in enumerate(heads):
+            end = balanced(text, m.end())
+            ln = line_of(text, m.start())
+            raw_title = text[m.end():end - 1]
+            title, key = plain(raw_title), title_key(raw_title)
+            if key in own:
+                self.warn(path, ln, "section-title", f"\"{title}\" repeats the chapter title")
+            elif key in others:
+                self.warn(path, ln, "section-title", f"\"{title}\" repeats another chapter's title")
+            if lang == "ja" and title.endswith("で"):
+                self.warn(path, ln, "section-title", f"\"{title}\" is an adverbial fragment (「…で」)")
+            if re.search(r"[?？]$", title) or (lang == "ja" and title.endswith("か")):
+                self.warn(path, ln, "section-title", f"\"{title}\" is a question")
+            # the first sentence: after \label/\index, before the next heading
+            j = end
+            while True:
+                n = re.match(r"\s*\\(?:label|index)\s*\{", body[j:])
+                if not n:
+                    break
+                j = balanced(body, j + n.end())
+            for _ in range(4):  # a figure or box before the first paragraph
+                n = STOP.search(body, j)
+                region = body[j:n.start() if n else len(body)]
+                if region.strip() or not n or not n.group(1):
+                    break
+                close = body.find("\\end{%s}" % n.group(1), n.end())
+                if close < 0:
+                    break
+                j = close + len(n.group(1)) + 6
+            k = len(region) - len(region.lstrip())
+            if lang == "en":
+                e = re.search(r"(?<!\be\.g)(?<!\bi\.e)(?<!\bvs)[.?!](?=\s|$)", region[k:])
+            else:
+                e = re.search(r"[．。？?]", region[k:])
+            if not e:  # the section opens with a \\subsection
+                continue
+            raw = region[k:k + e.end()]
+            sline = line_of(text, j + k)
+            clause = re.split(r"[,，、]", raw, maxsplit=1)[0]
+            if re.search(r"\\[cC]ref", clause):
+                continue
+            sent = plain(raw)
+            low = sent.lower() if lang == "en" else sent
+            show = sent if len(sent) <= 90 else sent[:87] + "..."
+            if lang == "en":
+                starts = [0] + [w.end() for w in re.finditer(r"\s+", low)][:OPENING_REACH - 1]
+            else:
+                starts = range(min(OPENING_REACH, len(low)))
+            hits = ((OPENING_LATER if b else OPENING_BACKREF)[lang].match(low, b) for b in starts)
+            hit = next((h for h in hits if h and not named_referent(lang, low, h)), None)
+            if hit:
+                ref = hit.group(0).strip()
+                self.warn(path, sline, "section-opening", f"\"{ref}\" without a named subject: {show}")
+            elif QUESTION[lang].search(sent):
+                self.warn(path, sline, "section-opening", f"opens with a question: {show}")
+
     def refs(self, path, lang, text):
         for m in CITE.finditer(text):
             for k in m.group(1).split(","):
@@ -215,10 +456,10 @@ class Lint:
                     if k and k not in self.labels[lang]:
                         self.add(path, line_of(text, m.start()), f"reference to undefined label {k}")
 
-    def labels_of(self, path, lang, text, nn):
+    def labels_of(self, path, lang, raw, text, nn):
         out = []
-        for m in LABEL.finditer(text):
-            lab, ln = m.group(1).strip(), line_of(text, m.start())
+        for pos, lab in labels_in(raw, text):
+            ln = line_of(text, pos)
             out.append(lab)
             if not re.match(rf"^[A-Za-z]+:l{nn}-", lab):
                 self.add(path, ln, f"label {lab} lacks the prefix <kind>:l{nn}-")
@@ -269,7 +510,7 @@ class Lint:
     def chapter(self, slug):
         n = self.lessons[slug]
         nn = f"{n:02d}"
-        files = {lang: os.path.join(self.root, lang, "lessons", slug + ".tex") for lang in ("en", "ja")}
+        files = {lang: os.path.join(self.root, lang, "lessons", slug + ".tex") for lang in self.langs}
         missing = [lang for lang, f in files.items() if not os.path.exists(f)]
         if missing:
             self.found.append(f"{slug}: missing {', '.join(missing)} edition")
@@ -280,25 +521,27 @@ class Lint:
             text = PC.strip_noise(raw)
             self.syntax(path, raw, text)
             self.style(path, lang, text)
+            self.sections(path, lang, text)
             self.refs(path, lang, text)
-            labels[lang] = self.labels_of(path, lang, text, nn)
+            labels[lang] = self.labels_of(path, lang, raw, text, nn)
             self.terms(path, lang, raw, text, n)
             counts[lang] = {k: len(re.findall(rx, text)) for k, rx in COUNTED.items()}
             for m in re.finditer(r"\\input\s*\{([^}]*figures/[^}]*)\}", text):
                 f = m.group(1).strip().lstrip("./")
                 f = f if f.endswith(".tex") else f + ".tex"
                 figs.add(os.path.join(self.root, f[f.index("figures/"):]))
-        en, ja = files["en"], files["ja"]
-        for lab in sorted(labels["en"] - labels["ja"]):
-            self.add(ja, 1, f"label {lab} of the en edition is missing")
-        for lab in sorted(labels["ja"] - labels["en"]):
-            self.add(en, 1, f"label {lab} of the ja edition is missing")
-        for k in COUNTED:
-            if counts["en"][k] != counts["ja"][k]:
-                self.add(ja, 1, f"{k}: {counts['en'][k]} in en, {counts['ja'][k]} in ja")
+        en, ja = files.get("en"), files.get("ja")
+        if en and ja:
+            for lab in sorted(labels["en"] - labels["ja"]):
+                self.add(ja, 1, f"label {lab} of the en edition is missing")
+            for lab in sorted(labels["ja"] - labels["en"]):
+                self.add(en, 1, f"label {lab} of the ja edition is missing")
+            for k in COUNTED:
+                if counts["en"][k] != counts["ja"][k]:
+                    self.add(ja, 1, f"{k}: {counts['en'][k]} in en, {counts['ja'][k]} in ja")
         for f in sorted(figs):
             if not os.path.exists(f):
-                self.add(en, 1, f"figure {self.rel(f)} does not exist")
+                self.add(en or ja, 1, f"figure {self.rel(f)} does not exist")
                 continue
             raw = open(f, encoding="utf-8").read()
             text = PC.strip_noise(raw)
@@ -314,7 +557,7 @@ def main():
     a = ap.parse_args()
     lint = Lint(a.root)
     if a.all:
-        slugs = [s for s in lint.lessons if os.path.exists(os.path.join(a.root, "en", "lessons", s + ".tex"))]
+        slugs = [s for s in lint.lessons if os.path.exists(os.path.join(a.root, lint.langs[0], "lessons", s + ".tex"))]
     else:
         slugs = []
         for c in a.chapters:
@@ -326,16 +569,21 @@ def main():
     if not slugs:
         ap.print_usage(sys.stderr)
         return 2
-    total = 0
+    if len(lint.langs) == 1:
+        print(f"== chapter-lint: one-language book ({lint.langs[0]} in docs/syllabus.json \"languages\"): en/ja comparisons skipped")
+    total = warned = 0
     for s in slugs:
-        before = len(lint.found)
+        before, wbefore = len(lint.found), len(lint.warned)
         lint.chapter(s)
-        new = lint.found[before:]
+        new, wnew = lint.found[before:], lint.warned[wbefore:]
         total += len(new)
-        print(f"== {s}: " + (f"{len(new)} finding(s)" if new else "ok"))
-        for line in dict.fromkeys(new):
+        warned += len(wnew)
+        status = [f"{len(new)} finding(s)"] if new else []
+        status += [f"{len(wnew)} warning(s)"] if wnew else []
+        print(f"== {s}: " + (", ".join(status) or "ok"))
+        for line in dict.fromkeys(new + wnew):
             print("   " + line)
-    print(f"== chapter-lint: {total} finding(s) in {len(slugs)} chapter(s)")
+    print(f"== chapter-lint: {total} finding(s), {warned} warning(s) in {len(slugs)} chapter(s)")
     return 1 if total else 0
 
 

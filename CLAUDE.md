@@ -35,7 +35,9 @@ LuaLaTeX in Docker.  Read before writing or reviewing anything:
 
 ## Rules
 
-- The English and Japanese chapters are exact mirrors; change both.
+- The English and Japanese chapters are exact mirrors; change both.  A
+  one-language book (`"languages"` in `docs/syllabus.json`) has only its
+  own edition (style guide §6).
 - Never include what `docs/book.md` excludes (for courses: quiz, exam,
   homework and project content).
 - `format/` is shared by every book.  In a book repository never edit it;

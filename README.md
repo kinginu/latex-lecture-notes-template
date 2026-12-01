@@ -74,7 +74,7 @@ cd <name>-notes
 make docker-build
 make docker-all          # -> en/build/main.pdf, ja/build/main.pdf
 make docker-en           # one edition
-make docker-dist         # -> dist/notes-en.pdf, dist/notes-ja.pdf
+make docker-dist         # -> dist/<repo>-en.pdf, dist/<repo>-ja.pdf
 make docker-shell        # a shell inside the container
 ```
 
@@ -106,7 +106,7 @@ recto.
 
 ```sh
 make docker-en-a5        # -> en/build/main-a5.pdf   (also ja-a5, en-b6, ...)
-make docker-print-b6     # both languages -> dist/notes-<lang>-b6.pdf
+make docker-print-b6     # both languages -> dist/<repo>-<lang>-b6.pdf
 make docker-print        # every size (a5 b6 shinsho b5)
 make docker-gray-a5      # grayscale twins of the A5 PDFs in dist/ (see below)
 tools/book-check.sh en --print a5
@@ -118,7 +118,7 @@ lists them, per size, on the Pages index; B5 is `make` only unless the book
 adds it to `PRINT_VARIANTS` (see *CI*).
 
 **Grayscale.**  `make dist` and `make print-<size>` also write a grayscale
-twin of each PDF, `dist/notes-<lang>[-<size>]-gray.pdf`, for monochrome
+twin of each PDF, `dist/<repo>-<lang>[-<size>]-gray.pdf`, for monochrome
 printing or submission (Ghostscript, every colour converted to gray, fonts
 embedded, same page size and count).  `make gray` / `make gray-<size>`
 redo only the conversion of the PDFs already in `dist/`.
@@ -171,6 +171,16 @@ write `glossary.tsv`, replace this README.  Items that are easy to miss:
    `.png/` — read them.
 5. `tools/commit-lesson.sh NN-slug` commits both editions and pushes.
 
+### One-language book
+
+A book in one language only (for example one made from your own
+handwritten notes) lists it in `docs/syllabus.json`:
+`"languages": ["en"]` (or `["ja"]`; the default is `["en", "ja"]`).
+Delete the other edition's directory.  Every tool, `make all` / `dist` /
+`print`, CI and the workflows then handle that edition alone; the en/ja
+comparisons are skipped with a message and the translation stage is
+dropped (style guide §6).
+
 ### Tools
 
 | Script | Purpose |
@@ -184,6 +194,7 @@ write `glossary.tsv`, replace this README.  Items that are easy to miss:
 | `tools/glossary-check.py [--lang en\|ja\|both] [--lesson NN]` | `\term` use against `glossary.tsv`: ownership, missing terms, glosses, readings |
 | `tools/parity-check.py [--lesson NN] [--lint]` | EN/JA structure and margin anchors per chapter; `--lint` flags "the lecture", "you", 講義では … in the body |
 | `tools/chapter-lint.py <slug\|NN> \| --all` | no-TeX checks of one chapter in both editions (syntax, labels, EN/JA counts, citations, references, `\term`, recurrent style defects); the pre-push gate without a local TeX |
+| `tools/languages.py` | the book's languages (`"languages"` in `docs/syllabus.json`), read by the other tools and the Makefile |
 | `tools/layout-report.py <main.log> [--toc main.toc]` | overfull boxes and moved margin notes of a whole-book log, per chapter and page |
 
 Memory limits (`CHAPTER_MEM`, `BOOK_MEM`), the image name (`LNOTES_IMAGE`)
@@ -219,6 +230,7 @@ reviews → fix → translate → check → commit, per chapter),
 | `\lessoninfo{video=…, sources=…, textbook=…, keywords=…}` | info block after `\chapter` (empty keys are omitted) |
 | `marginfigure`, `margintable` | float in the margin column |
 | `widefigure`, `widetable` | float spanning body + margin (`\fullwidth`) |
+| `\coursecode{CS 6290}` | course code, top left of the title page above `\title` and the revision "rev 1.<commit count>" (set by `make` from git, else "draft"; `\revision{…}` overrides it); the cover prints nothing else: `\subtitle`, `\author`, `\date` and `\subject` are not printed (`\title` and `\author` also fill the PDF metadata) |
 | `\iflangja{ja}{en}`, `\ja{…}`, `\en{…}` | language switches for shared files |
 | `\definitionname`, `\keypointname`, `\sourcename`, … | localized strings; `\renewcommand` to change |
 
@@ -262,9 +274,9 @@ words containing kanji do:
 
 ## CI
 
-`.github/workflows/build.yml` builds `dist/notes-en.pdf` and
-`dist/notes-ja.pdf` in the same TeX Live image on every push / PR, and in
-parallel the A5, B6 and 新書判 print samples (`dist/notes-<lang>-<size>.pdf`;
+`.github/workflows/build.yml` builds `dist/<repo>-en.pdf` and
+`dist/<repo>-ja.pdf` in the same TeX Live image on every push / PR, and in
+parallel the A5, B6 and 新書判 print samples (`dist/<repo>-<lang>-<size>.pdf`;
 a failed print size does not block the A4 editions), each with its
 grayscale twin (`-gray.pdf`); they are uploaded as workflow artifacts
 `pdf-<size>`.  The sizes built are the repository variable
@@ -277,8 +289,8 @@ e.g., `["a4","a5"]`, or adds `"b5"`; unset (as in the template), CI builds
 exit code in its heading; it is report-only (the job always succeeds) and
 never blocks the build or the publishing.  On every push to `main` the PDFs are
 also force-pushed to the orphan branch `pdf`, so the latest build can be
-read in the browser at `https://github.com/<owner>/<repo>/blob/pdf/notes-en.pdf`
-(and `notes-ja.pdf`) without downloading anything.  For a public repository,
+read in the browser at `https://github.com/<owner>/<repo>/blob/pdf/<repo>-en.pdf`
+(and `<repo>-ja.pdf`) without downloading anything.  For a public repository,
 enable GitHub Pages on the `pdf` branch (Settings → Pages → Deploy from a
 branch: `pdf`, `/`) and the notes are served with an index page at
 `https://<owner>.github.io/<repo>/` (its subtitle is the repository
@@ -336,7 +348,7 @@ yours; choose a license for the content in your course repository.
   （`a5`, `b6`, `shinsho` = 新書判, `b5`）。A4 の版面を縮小するだけで、
   章ファイルの変更は不要です（*Print editions* 参照）。`make dist` と
   `make print-<size>` はモノクロ提出用のグレースケール版
-  `dist/notes-<lang>[-<size>]-gray.pdf` も作ります。CI で作る判型は
+  `dist/<repo>-<lang>[-<size>]-gray.pdf` も作ります。CI で作る判型は
   リポジトリ変数 `PRINT_VARIANTS`（例 `["a4","a5"]`、`"a4"` は必須）で
   絞れます（*CI* 参照）。
 - 余白の注は自動で配置されます（`format/lnmarginfix.sty`）。注の 1 行目は

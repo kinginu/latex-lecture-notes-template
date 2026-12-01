@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Regenerate the chapter list and the per-chapter bibliography list of
-en/main.tex and ja/main.tex from docs/syllabus.json.
+en/main.tex and ja/main.tex (only those of the book's languages,
+tools/languages.py) from docs/syllabus.json.
 
-    tools/sync-main.py            rewrite both main.tex files
+    tools/sync-main.py            rewrite the main.tex files
     tools/sync-main.py --check    exit 1 if they are out of date
 
 Only the regions between the marker lines are touched:
@@ -20,6 +21,9 @@ import json
 import os
 import re
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from languages import languages  # noqa: E402
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 syl = json.load(open(os.path.join(root, "docs", "syllabus.json"), encoding="utf-8"))
@@ -57,7 +61,7 @@ def replace(text, name, body, path):
 
 check = "--check" in sys.argv[1:]
 stale = []
-for lang in ("en", "ja"):
+for lang in languages(root):
     path = os.path.join(root, lang, "main.tex")
     old = open(path, encoding="utf-8").read()
     new = replace(old, "bib", bib_block(), path)
