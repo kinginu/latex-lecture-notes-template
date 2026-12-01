@@ -33,6 +33,9 @@ because skipping it let real defects through.
    defaults are `gloss=false` in the English edition and `index=dual` in
    the Japanese one (the comments in each `main.tex` say why); the Japanese
    title block keeps the English `\title`, `\author` and `\subject`.
+   The title page prints only `\coursecode{CS 6290}`, `\title` and the
+   revision `make` counts from git (`rev 1.<commits>`); `\subtitle`,
+   `\author`, `\date` and `\subject` are metadata only.
    Delete the two sample chapters and their `glossary.tsv` rows, and run
    `tools/sync-main.py`.
 4. Replace `README.md` with the book's own: title, links to the PDFs,
@@ -77,6 +80,10 @@ run in parallel (see §9 for how many).
 | Fix EN | verify each finding (reviewers can be wrong), fix the real ones, rebuild, read the pages | revised chapter |
 | Write JA | mirror translation per style guide §6, Japanese branches in shared figures | `ja/lessons/NN-slug.tex` |
 | Check JA + commit | adversarial mirror check against the current English chapter, Japanese quality, index readings; fix; rebuild both editions; `tools/commit-lesson.sh NN-slug` | one commit per chapter, pushed |
+
+In a one-language book (style guide §6) the first three stages write that
+edition, and the two JA stages become one: lint, rebuild, read the pages,
+`tools/commit-lesson.sh NN-slug`.
 
 A chapter is pushed as soon as it is finished, so the published PDFs grow
 chapter by chapter.
@@ -211,7 +218,9 @@ image), CI is the only build.
 - **Pre-push gate**: `tools/chapter-lint.py <slug>` (or `--all`) checks
   both editions of a chapter without TeX: syntax, labels, EN/JA counts,
   citations and references, `\term` against `glossary.tsv`, and the
-  recurrent style defects of style guide §3.  Run it, with
+  recurrent style defects of style guide §3; it warns (without failing)
+  about section openings and section titles that break style guide §2
+  (`section-opening`, `section-title`).  Run it, with
   `tools/parity-check.py` and `tools/glossary-check.py`, before every push.
 - **Logs**: CI uploads the artifact `build-logs` (`en/build/main.log`,
   `ja/build/main.log`, `main.toc` of both) even when the build fails:

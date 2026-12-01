@@ -1,6 +1,7 @@
 {
   "book": "Course Title",
   "unit": "Lesson",
+  "languages": ["en", "ja"],
   "source": "Where this chapter list comes from (e.g. the course's module list, the tutorial's table of contents), and what was left out.",
   "parts": [],
   "lessons": [
