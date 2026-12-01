@@ -3,6 +3,8 @@
 
     tools/glossary-check.py [--lang en|ja|both] [--lesson NN] [--root DIR]
 
+--lang defaults to the book's languages (docs/syllabus.json "languages").
+
 Reads glossary.tsv (columns en, ja, reading, lesson, note) and every
 <lang>/lessons/NN-*.tex, parses \\term[sort]{word}[gloss] (sort and gloss
 optional) and \\term*{word}, and reports per chapter:
@@ -21,7 +23,8 @@ exempt from (b)-(e).  Words are matched on the glossary string after
 collapsing whitespace (ignored entirely in JA; ~ is a space, \\& is &, $ and \\slash are dropped or
 read as /); EN matching is case-insensitive.  A plural suffix outside the
 braces (\\term{latch}es) is not part of the word.  A \\term without a gloss
-is listed as a note; it does not affect the exit status.
+is listed as a note (not in a one-language book, which has no gloss); it
+does not affect the exit status.
 
 The note column is also checked: `see: X` marks an alias row, `also: X` a
 synonym for the index, anything else is free text.  A note that reads
@@ -37,6 +40,9 @@ import glob
 import os
 import re
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from languages import languages  # noqa: E402
 
 KANJI = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
 JA_ONLY = re.compile(r"[\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]+")
@@ -125,8 +131,9 @@ def terms_in(path):
 
 def load_glossary(path):
     with open(path, encoding="utf-8", newline="") as f:
-        rows = list(csv.DictReader(f, delimiter="\t"))
-    missing = {"en", "ja", "reading", "lesson"} - set(rows[0].keys() if rows else [])
+        reader = csv.DictReader(f, delimiter="\t")
+        rows = list(reader)
+    missing = {"en", "ja", "reading", "lesson"} - set(reader.fieldnames or [])
     if missing:
         sys.exit(f"{path}: missing columns {', '.join(sorted(missing))}")
     out = []
@@ -153,7 +160,7 @@ def key(s, lang):
     return s.lower() if lang == "en" else re.sub(r"\s+", "", s)
 
 
-def check(root, lang, lessons, rows):
+def check(root, lang, lessons, rows, glossed=True):
     other = "ja" if lang == "en" else "en"
     index = {}
     for r in rows:
@@ -194,7 +201,7 @@ def check(root, lang, lessons, rows):
                 owners = sorted({c["lesson"] for c in cands if c["lesson"] is not None})
                 owner = ("lesson " + ", ".join(f"{o:02d}" for o in owners)) if owners else "no lesson"
                 found["b"].append(f"{rel}:{line}: \\term{{{word}}} is owned by {owner}")
-            if g is None:
+            if g is None and glossed:
                 notes.append(f"{rel}:{line}: \\term{{{word}}} has no gloss")
             elif key(g, other) != key(r[other], other):
                 found["d"].append(f"{rel}:{line}: \\term{{{word}}} gloss [{gloss}], glossary {other}: {r[other]}")
@@ -239,7 +246,7 @@ def check(root, lang, lessons, rows):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--lang", choices=["en", "ja", "both"], default="both")
+    ap.add_argument("--lang", choices=["en", "ja", "both"])
     ap.add_argument("--lesson", type=int, action="append",
                     help="lesson number (repeatable); default: all")
     ap.add_argument("--root", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -253,11 +260,12 @@ def main():
         print(f"== glossary.tsv: note: {len(load_glossary.notes)} synonym(s) without \"also:\"")
         for s in load_glossary.notes:
             print("      " + s)
-    langs = ["en", "ja"] if a.lang == "both" else [a.lang]
+    book = languages(a.root)
+    langs = book if a.lang is None else ["en", "ja"] if a.lang == "both" else [a.lang]
     total = 0
     chapters = 0
     for lang in langs:
-        p, c = check(a.root, lang, set(a.lesson) if a.lesson else None, rows)
+        p, c = check(a.root, lang, set(a.lesson) if a.lesson else None, rows, len(book) > 1)
         total += p
         chapters += c
     print(f"== glossary check: {total} finding(s) in {chapters} chapter file(s)")

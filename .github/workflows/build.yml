@@ -35,7 +35,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Build PDFs (en, ja; colour and grayscale)
+      - name: Build PDFs (the book's languages; colour and grayscale)
         run: |
           if [ "${{ matrix.variant }}" = a4 ]; then
             make dist PDF_NAME=${{ github.event.repository.name }}
@@ -130,7 +130,8 @@ jobs:
 
       - name: Check the A4 editions
         run: |
-          for f in dist/${{ github.event.repository.name }}-en.pdf dist/${{ github.event.repository.name }}-ja.pdf; do
+          for l in $(python3 tools/languages.py); do
+            f=dist/${{ github.event.repository.name }}-$l.pdf
             [ -f "$f" ] || { echo "missing $f (the a4 build failed, or PRINT_VARIANTS lacks \"a4\")"; exit 1; }
           done
           ls -l dist/

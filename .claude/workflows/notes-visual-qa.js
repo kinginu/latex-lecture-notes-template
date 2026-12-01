@@ -1,14 +1,19 @@
 export const meta = {
   name: 'notes-visual-qa',
   description: 'Full-book visual QA of a latex-lecture-notes book, one edition at a time: build, read every page, fix layout, commit',
-  whenToUse: 'In a finished latex-lecture-notes book, after notes-integration. args: {langs?: ["en", "ja"], repo?: "/abs/path"}. Editions run one after the other on purpose (a whole-book build needs ~2.5 GB).',
+  whenToUse: 'In a finished latex-lecture-notes book, after notes-integration. args: {langs?: ["en", "ja"], repo?: "/abs/path"}; langs defaults to every language of the book (docs/syllabus.json "languages"). Editions run one after the other on purpose (a whole-book build needs ~2.5 GB).',
   phases: [{ title: 'Visual QA', detail: 'build one edition, render every page, read them all, fix layout in the chapter sources' }],
 }
 
-const langs = (args && args.langs) || ['en', 'ja']
-const repo = args && args.repo
+// docs/syllabus.json "languages" may name a single language (style guide §6).
+const oneLanguage = '\nIf "languages" in docs/syllabus.json names one language, that edition is the whole book: read what these instructions say about en/ as said about that edition, and skip everything that concerns the other edition (mirroring, EN/JA parity, glosses; style guide §6).'
+const repo = (args && args.repo
   ? `Repository: ${args.repo} — work only inside it and run every command from its root.`
-  : 'Repository: the current working directory, a book made from latex-lecture-notes-template — work only inside it and run every command from its root.'
+  : 'Repository: the current working directory, a book made from latex-lecture-notes-template — work only inside it and run every command from its root.') + oneLanguage
+// Without args.langs, every language of the book; the script cannot read files itself.
+const langs = (args && args.langs) || ((await agent(`${repo}\nRun python3 tools/languages.py and return the language codes it prints, in order. Do nothing else.`,
+  { label: 'languages', schema: { type: 'object', properties: { languages: { type: 'array', items: { type: 'string', enum: ['en', 'ja'] } } }, required: ['languages'] }, effort: 'low' })) || {}).languages
+if (!langs || !langs.length) throw new Error('could not read the book languages (tools/languages.py)')
 
 const QA = {
   type: 'object',

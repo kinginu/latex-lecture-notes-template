@@ -5,9 +5,11 @@ export const meta = {
   phases: [{ title: 'Glossary', detail: 'one row per concept, owned by the chapter that first defines it' }],
 }
 
-const repo = args && args.repo
+// docs/syllabus.json "languages" may name a single language (style guide §6).
+const oneLanguage = '\nIf "languages" in docs/syllabus.json names one language, that edition is the whole book: read what these instructions say about en/ as said about that edition, and skip everything that concerns the other edition (mirroring, EN/JA parity, glosses; style guide §6).'
+const repo = (args && args.repo
   ? `Repository: ${args.repo} — work only inside it and run every command from its root.`
-  : 'Repository: the current working directory, a book made from latex-lecture-notes-template — work only inside it and run every command from its root.'
+  : 'Repository: the current working directory, a book made from latex-lecture-notes-template — work only inside it and run every command from its root.') + oneLanguage
 
 const GLOSSARY = {
   type: 'object',

@@ -81,6 +81,10 @@ run in parallel (see §9 for how many).
 | Write JA | mirror translation per style guide §6, Japanese branches in shared figures | `ja/lessons/NN-slug.tex` |
 | Check JA + commit | adversarial mirror check against the current English chapter, Japanese quality, index readings; fix; rebuild both editions; `tools/commit-lesson.sh NN-slug` | one commit per chapter, pushed |
 
+In a one-language book (style guide §6) the first three stages write that
+edition, and the two JA stages become one: lint, rebuild, read the pages,
+`tools/commit-lesson.sh NN-slug`.
+
 A chapter is pushed as soon as it is finished, so the published PDFs grow
 chapter by chapter.
 

@@ -171,6 +171,16 @@ write `glossary.tsv`, replace this README.  Items that are easy to miss:
    `.png/` — read them.
 5. `tools/commit-lesson.sh NN-slug` commits both editions and pushes.
 
+### One-language book
+
+A book in one language only (for example one made from your own
+handwritten notes) lists it in `docs/syllabus.json`:
+`"languages": ["en"]` (or `["ja"]`; the default is `["en", "ja"]`).
+Delete the other edition's directory.  Every tool, `make all` / `dist` /
+`print`, CI and the workflows then handle that edition alone; the en/ja
+comparisons are skipped with a message and the translation stage is
+dropped (style guide §6).
+
 ### Tools
 
 | Script | Purpose |
@@ -184,6 +194,7 @@ write `glossary.tsv`, replace this README.  Items that are easy to miss:
 | `tools/glossary-check.py [--lang en\|ja\|both] [--lesson NN]` | `\term` use against `glossary.tsv`: ownership, missing terms, glosses, readings |
 | `tools/parity-check.py [--lesson NN] [--lint]` | EN/JA structure and margin anchors per chapter; `--lint` flags "the lecture", "you", 講義では … in the body |
 | `tools/chapter-lint.py <slug\|NN> \| --all` | no-TeX checks of one chapter in both editions (syntax, labels, EN/JA counts, citations, references, `\term`, recurrent style defects); the pre-push gate without a local TeX |
+| `tools/languages.py` | the book's languages (`"languages"` in `docs/syllabus.json`), read by the other tools and the Makefile |
 | `tools/layout-report.py <main.log> [--toc main.toc]` | overfull boxes and moved margin notes of a whole-book log, per chapter and page |
 
 Memory limits (`CHAPTER_MEM`, `BOOK_MEM`), the image name (`LNOTES_IMAGE`)

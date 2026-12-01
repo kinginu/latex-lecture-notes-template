@@ -1,13 +1,14 @@
 export const meta = {
   name: 'notes-chapters',
   description: 'Write, adversarially review, fix, translate (en→ja), check and push chapters of a latex-lecture-notes book',
-  whenToUse: 'In a book repository made from latex-lecture-notes-template, once docs/book.md, docs/syllabus.json and glossary.tsv are filled in. args: {chapters: [4, 5, {number: 6, start: "write-ja"}], maxParallel?: 6, repo?: "/abs/path"}; start = write-en (default) | review | fix-en | write-ja | check-ja',
+  whenToUse: 'In a book repository made from latex-lecture-notes-template, once docs/book.md, docs/syllabus.json and glossary.tsv are filled in. args: {chapters: [4, 5, {number: 6, start: "write-ja"}], maxParallel?: 6, repo?: "/abs/path"}; start = write-en (default) | review | fix-en | write-ja | check-ja. In a one-language book (docs/syllabus.json "languages") the write, review and fix stages work on that edition, and write-ja / check-ja become one final check-and-commit stage',
   phases: [
     { title: 'Write EN', detail: 'reconstruct the source outline, write the chapter, build, read the pages' },
     { title: 'Review EN', detail: 'technical reviewer + coverage/conventions reviewer, in parallel' },
     { title: 'Fix EN', detail: 'verify each finding, apply the real ones, rebuild' },
     { title: 'Write JA', detail: 'mirror translation, build, read the pages' },
     { title: 'Check JA + commit', detail: 'adversarial mirror check, fix, rebuild both editions, commit and push' },
+    { title: 'Check + commit', detail: 'one-language book: lint, rebuild, commit and push' },
   ],
 }
 
@@ -99,6 +100,25 @@ const repo = args && args.repo
   ? `Repository: ${args.repo} — work only inside it and run every command from its root.`
   : 'Repository: the current working directory, a book made from latex-lecture-notes-template — work only inside it and run every command from its root.'
 
+// The book's languages (docs/syllabus.json "languages"); the script cannot read files itself.
+const book = await agent(`${repo}\nRun python3 tools/languages.py and return the language codes it prints, in order. Do nothing else.`,
+  { label: 'languages', schema: { type: 'object', properties: { languages: { type: 'array', items: { type: 'string', enum: ['en', 'ja'] } } }, required: ['languages'] }, effort: 'low' })
+if (!book || !book.languages.length) throw new Error('could not read the book languages (tools/languages.py)')
+const single = book.languages.length === 1
+const lang = single ? book.languages[0] : 'en'   // the edition written first
+const LANG = { en: 'English', ja: 'Japanese' }[lang]
+const kind = single ? `${LANG} notes (a one-language book)` : 'bilingual notes'
+const FINAL = {
+  type: 'object',
+  properties: {
+    changes: { type: 'array', items: { type: 'string' } },
+    clean: { type: 'boolean' }, pages: { type: 'integer' },
+    commitOutput: { type: 'string' },
+    remainingProblems: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['changes', 'clean', 'pages', 'commitOutput', 'remainingProblems'],
+}
+
 function common(c) {
   const p = pad(c.number)
   return `${repo}
@@ -107,27 +127,28 @@ Glossary: glossary.tsv (term ownership in column "lesson", canonical English ind
 Reference chapters: the ones docs/book.md names under "Reference chapters" (approved style, density and macro use), both editions.
 This chapter: number ${c.number}, file <lang>/lessons/<slug>.tex with the slug from the syllabus. Label prefix l${p} (e.g. fig:l${p}-name). Figures: figures/l${p}-<name>.tex. New bibliography entries only in bib/<slug>.bib; after creating that file run tools/sync-main.py.
 Checker: tools/chapter-check.sh <en|ja> <slug>  (1–4 min; use a Bash timeout of 900000). It builds the chapter alone, prints a problem summary and renders the pages to .png/<lang>-<slug>-NN.png.
-Git: never commit or push by hand; only the final stage runs tools/commit-lesson.sh.`
+Git: never commit or push by hand; only the final stage runs tools/commit-lesson.sh.${single ? `
+One-language book: only ${lang}/lessons/ exists; style guide §6 says which of its rules apply.` : ''}`
 }
 
 function writeEnPrompt(c) {
-  return `You are writing one chapter of bilingual (English/Japanese) notes in LaTeX. This stage produces the ENGLISH chapter only.
+  return `You are writing one chapter of ${single ? kind : 'bilingual (English/Japanese) notes'} in LaTeX. This stage produces the ${LANG.toUpperCase()} chapter only.
 
 ${common(c)}
 
-1. Read the files above, the glossary rows of this chapter and of earlier chapters (terms owned elsewhere must not be re-defined), and — if they exist — the neighbouring chapters in en/lessons/ so the introduction connects.
+1. Read the files above, the glossary rows of this chapter and of earlier chapters (terms owned elsewhere must not be re-defined), and — if they exist — the neighbouring chapters in ${lang}/lessons/ so the introduction connects.
 2. Reconstruct the source unit: write for yourself an outline that maps each unit listed in the syllabus (in order) to the concepts, definitions, formulas, diagrams, code and reasoning it presents. When the source is documentation or a tutorial, read it (WebFetch) at the version docs/book.md pins. Quiz or exercise items tell you which concept was practised: explain that concept, never reproduce the item, its numbers or its answer. Record every point you are unsure of under "uncertain".
-3. Write en/lessons/<slug>.tex following the style guide: \\lessoninfo, introduction, sections in source order each with a \\source note, definitions/examples/notes/keypoints, \\term for every concept this chapter owns in the glossary (gloss = the glossary's Japanese term), TikZ figures wherever structure, state, timing or data flow is explained, tables for traces, our own numbers in worked examples, and the margin items of style guide §3.1 (aim for 3–4 per page — real-world numbers with their source, cautions, tips, links to other chapters, sidenotes for longer asides), and a final keypoint summary.
-4. Run the checker for en and fix everything it reports. Then Read EVERY rendered page and fix what looks wrong (overflow into the margin column, crowded margin notes, figures far from their text, unreadable figure text). Re-run the checker after changes.
+3. Write ${lang}/lessons/<slug>.tex following the style guide: \\lessoninfo, introduction, sections in source order each with a \\source note, definitions/examples/notes/keypoints, \\term for every concept this chapter owns in the glossary (${single ? 'no gloss' : "gloss = the glossary's Japanese term"}), TikZ figures wherever structure, state, timing or data flow is explained, tables for traces, our own numbers in worked examples, and the margin items of style guide §3.1 (aim for 3–4 per page — real-world numbers with their source, cautions, tips, links to other chapters, sidenotes for longer asides), and a final keypoint summary.
+4. Run the checker for ${lang} and fix everything it reports. Then Read EVERY rendered page and fix what looks wrong (overflow into the margin column, crowded margin notes, figures far from their text, unreadable figure text). Re-run the checker after changes.
 5. Return: the slug, section titles with what each covers, figure files, bib keys added, terms defined with \\term, terms missing from the glossary, number of margin items, uncertain points, page count, checker status, anything unresolved.`
 }
 
 function reviewTechPrompt(c, w) {
-  return `You are an adversarial TECHNICAL reviewer of one chapter of bilingual notes. Do NOT edit any file.
+  return `You are an adversarial TECHNICAL reviewer of one chapter of ${kind}. Do NOT edit any file.
 
 ${common(c)}
 
-Target: en/lessons/<slug>.tex, the figures it inputs (figures/l${pad(c.number)}-*.tex) and bib/<slug>.bib. Rendered pages: .png/en-<slug>-NN.png (run the checker for en first if they are missing).
+Target: ${lang}/lessons/<slug>.tex, the figures it inputs (figures/l${pad(c.number)}-*.tex) and bib/<slug>.bib. Rendered pages: .png/${lang}-<slug>-NN.png (run the checker for ${lang} first if they are missing).
 The writer's uncertain points: ${JSON.stringify(w ? w.uncertain : [])}
 
 Assume the chapter contains errors and find them. Check:
@@ -143,11 +164,11 @@ Report only real problems (no style preferences), each with exact location (quot
 }
 
 function reviewScopePrompt(c, w) {
-  return `You are a reviewer of one chapter of bilingual notes for COVERAGE, FIDELITY TO THE SOURCE and CONVENTIONS. Do NOT edit any file.
+  return `You are a reviewer of one chapter of ${kind} for COVERAGE, FIDELITY TO THE SOURCE and CONVENTIONS. Do NOT edit any file.
 
 ${common(c)}
 
-Target: en/lessons/<slug>.tex (+ figures/l${pad(c.number)}-*.tex). Rendered pages: .png/en-<slug>-NN.png (run the checker for en first if they are missing).
+Target: ${lang}/lessons/<slug>.tex (+ figures/l${pad(c.number)}-*.tex). Rendered pages: .png/${lang}-<slug>-NN.png (run the checker for ${lang} first if they are missing).
 The writer's section map: ${JSON.stringify(w ? w.sections : [])}
 
 Check and report:
@@ -155,23 +176,23 @@ Check and report:
 2. Scope: material well beyond what the source covers (padding, textbook-only topics) — minor, major if large.
 3. Register: remaining delivery-format language (teaching analogies, jokes, "in this video", "let's", "you", rhetorical questions, speaker mentions).
 4. Excluded material (docs/book.md "Excluded"; for a course, anything that looks like a reproduced quiz, exam, homework or project item) — major.
-5. Conventions: \\lessoninfo complete; one \\source per section; \\term only for terms this chapter owns in glossary.tsv, with the glossary's Japanese term as gloss and never key@display in the gloss; no sentence-initial \\term; terms owned by other chapters not re-\\term'ed; labels prefixed l${pad(c.number)}; figures named figures/l${pad(c.number)}-*; final keypoint summary; chapter numbers in cross-references match the syllabus; code lines ≤ 60 characters; \\end{lstlisting} at column 0.
+5. Conventions: \\lessoninfo complete; one \\source per section; \\term only for terms this chapter owns in glossary.tsv, ${single ? 'without a gloss' : "with the glossary's Japanese term as gloss and never key@display in the gloss"}; no sentence-initial \\term; terms owned by other chapters not re-\\term'ed; labels prefixed l${pad(c.number)}; figures named figures/l${pad(c.number)}-*; final keypoint summary; chapter numbers in cross-references match the syllabus; code lines ≤ 60 characters; \\end{lstlisting} at column 0.
 6. Margin column (style guide §3.1): count margin items per page; fewer than about 3 per page, or kinds that are missing entirely (real-world numbers, cautions, tips, cross-chapter links, sidenotes for long asides), is a minor issue — suggest concrete items.
 7. Layout on the rendered pages: overflow into the margin column, crowded margins, figures far from their text, unreadably small figure text.
 Each issue: severity (critical/major/minor), exact location (quote), problem, precise fix. Verdict: one sentence.`
 }
 
 function fixEnPrompt(c, issues) {
-  return `Apply review findings to one chapter of bilingual notes.
+  return `Apply review findings to one chapter of ${kind}.
 
 ${common(c)}
 
-File: en/lessons/<slug>.tex (+ figures/l${pad(c.number)}-*.tex, bib/<slug>.bib).
+File: ${lang}/lessons/<slug>.tex (+ figures/l${pad(c.number)}-*.tex, bib/<slug>.bib).
 Findings from independent reviewers:
 ${issues.length ? JSON.stringify(issues, null, 1) : '(none were passed in: run both reviews yourself first — technical accuracy with recomputed examples, and coverage/conventions per the style guide — then continue)'}
 
 For each finding: first verify it yourself — reviewers can be wrong; recompute numbers and re-derive facts, and keep what the source teaches when a reviewer only prefers a different convention. If real, fix it (improve on the suggested fix if needed); every real critical and major finding must be fixed. If not real, reject it with a one-line reason.
-Then run the checker for en, make it clean, and Read every rendered page. Return applied fixes, rejected findings with reasons, checker status, page count, and anything unresolved.`
+Then run the checker for ${lang}, make it clean, and Read every rendered page. Return applied fixes, rejected findings with reasons, checker status, page count, and anything unresolved.`
 }
 
 function translatePrompt(c) {
@@ -207,6 +228,18 @@ English (authoritative, already reviewed): en/lessons/<slug>.tex. Japanese: ja/l
 Return: problems found (severity, location, problem), changes made, whether the English chapter changed, checker status and page count for each edition, the commit script's output, anything unresolved.`
 }
 
+function finalPrompt(c) {
+  return `You are the final checker of one chapter of ${kind}: make sure it is finished, then commit and push it.
+
+${common(c)}
+
+File: ${lang}/lessons/<slug>.tex (reviewed and fixed), figures/l${pad(c.number)}-*.tex, bib/<slug>.bib.
+1. Run tools/chapter-lint.py <slug> and tools/glossary-check.py --lesson ${c.number}; fix what they report.
+2. Run the checker for ${lang}, make it clean and Read every rendered page.
+3. Add any glossary rows the chapter needed (style guide §6 says which columns a one-language book fills). Then commit and push: tools/commit-lesson.sh <slug> from the repository root. If it fails, report its output; never force-push, reset or rewrite history, and do not commit by hand.
+Return: changes made, checker status and page count, the commit script's output, anything unresolved.`
+}
+
 const sev = issues => issues.reduce((a, i) => (a[i.severity]++, a), { critical: 0, major: 0, minor: 0 })
 
 async function runChapter(c) {
@@ -231,6 +264,20 @@ async function runChapter(c) {
     if (from <= 2 && (from === 2 || issues.length)) {
       fix = await agent(fixEnPrompt(c, issues), { label: `fix-en:${tag}`, phase: 'Fix EN', schema: FIX })
       if (!fix) throw new Error('fix-en failed for ' + tag)
+    }
+    if (single) {
+      const f = await agent(finalPrompt(c), { label: `check:${tag}`, phase: 'Check + commit', schema: FINAL })
+      if (!f) throw new Error('final check failed for ' + tag)
+      log(`${tag} done: ${lang} ${f.pages}p — ${String(f.commitOutput).slice(0, 80)}`)
+      return {
+        chapter: c.number, slug: w ? w.slug : undefined, start: c.start || 'write-en', language: lang,
+        marginItems: w ? w.marginItems : undefined,
+        reviewIssues: sev(issues),
+        fix: fix ? { applied: fix.applied.length, rejected: fix.rejected } : null,
+        finalChanges: f.changes, clean: f.clean, pages: f.pages, commit: f.commitOutput,
+        termsNotInGlossary: w ? w.termsNotInGlossary : [],
+        unresolved: [...(w ? w.remainingProblems : []), ...(fix ? fix.remainingProblems : []), ...f.remainingProblems],
+      }
     }
     if (from <= 3) {
       ja = await agent(translatePrompt(c), { label: `write-ja:${tag}`, phase: 'Write JA', schema: TRANSLATE })

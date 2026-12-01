@@ -1,8 +1,10 @@
 # Build targets.  Run inside the Docker container (or any TeX Live 2025).
 #   make en / make ja / make all      build en/build/main.pdf, ja/build/main.pdf
+#                                     (all, dist, print, clean: the book's
+#                                     languages, docs/syllabus.json "languages")
 #   make dist                         copy PDFs to dist/<repo>-<lang>.pdf
 #   make en-a5 / ja-b6 / ...          print edition <lang>/build/main-<size>.pdf
-#   make print-<size>                 both languages, copied to
+#   make print-<size>                 every language, copied to
 #                                     dist/<repo>-<lang>-<size>.pdf
 #   make print                        every print size
 #   make gray / make gray-<size>      grayscale twin of each PDF in dist/:
@@ -18,7 +20,10 @@ LATEXMK    ?= latexmk
 # name); CI passes the GitHub repository name.  docker-% hands it to the
 # container, whose /work mount has neither.
 PDF_NAME   ?= $(or $(basename $(notdir $(shell git remote get-url origin 2>/dev/null))),$(notdir $(CURDIR)))
-LANGS      := en ja
+LANGS      := $(shell python3 tools/languages.py)
+ifeq ($(strip $(LANGS)),)
+$(error tools/languages.py printed no language)
+endif
 SIZES      := a5 b6 shinsho b5
 DOCKER_RUN := docker compose run --rm tex
 GS         ?= gs
