@@ -26,3 +26,6 @@ dist/
 .png/
 # Python bytecode (tools/)
 __pycache__/
+# private source material (transcripts, slides, scans): never committed
+/local/*
+!/local/.gitkeep

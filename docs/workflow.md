@@ -28,6 +28,8 @@ because skipping it let real defects through.
    structure from the public course outline.  `lecture` is the course's own
    code for the lesson (e.g. P2L1); the README status table and `video=`
    use it.
+   Private source material (transcripts, slides, scans) goes in `local/`,
+   which git ignores; refer to it by path in `docs/book.md`.
 3. Set the title block and class options in `en/main.tex` and `ja/main.tex`
    (`chapter` option for "Chapter 3" instead of "Lesson 3").  The shipped
    defaults are `gloss=false` in the English edition and `index=dual` in

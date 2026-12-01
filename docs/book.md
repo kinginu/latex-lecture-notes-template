@@ -23,6 +23,7 @@ What each chapter summarizes, in the order the chapters follow.
 - **Version pinned**: <for software documentation: the release the notes
   follow, e.g. LLVM 19.1; mention the version in a `\caution` when an API
   changed>
+- **Private material**: <paths under `local/`, which is never committed>
 - **Unit list**: `docs/syllabus.json` (one entry per chapter; `units` lists
   the videos / sections of the source in order).
 - **Reference in `\source` and `\lessoninfo`**: <e.g. "Lesson N, videos
