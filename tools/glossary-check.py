@@ -202,8 +202,9 @@ def check(root, lang, lessons, rows, glossed=True):
                 owners = sorted({c["lesson"] for c in cands if c["lesson"] is not None})
                 owner = ("lesson " + ", ".join(f"{o:02d}" for o in owners)) if owners else "no lesson"
                 found["b"].append(f"{rel}:{line}: \\term{{{word}}} is owned by {owner}")
-            if g is None and glossed:
-                notes.append(f"{rel}:{line}: \\term{{{word}}} has no gloss")
+            if g is None:
+                if glossed:
+                    notes.append(f"{rel}:{line}: \\term{{{word}}} has no gloss")
             elif key(g, other) != key(r[other], other):
                 found["d"].append(f"{rel}:{line}: \\term{{{word}}} gloss [{gloss}], glossary {other}: {r[other]}")
             if lang == "ja":
